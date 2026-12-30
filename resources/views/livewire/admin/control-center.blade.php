@@ -84,6 +84,9 @@
                 <a href="{{ route('admin.periods') }}" wire:navigate class="wg-btn">◷ فترات الرجال والنساء</a>
                 <a href="{{ route('whatsapp.index') }}" wire:navigate class="wg-btn">✦ أتمتة واتساب</a>
                 <a href="{{ route('backups.index') }}" wire:navigate class="wg-btn">▣ إنشاء نسخة احتياطية</a>
+                @if(auth()->user()?->role === 'owner')
+                    <a href="{{ route('admin.contract-template') }}" wire:navigate class="wg-btn">✎ قالب عقد الاشتراك</a>
+                @endif
                 <a href="{{ route('gym.settings') }}" wire:navigate class="wg-btn">⚙ إعدادات النظام</a>
             </div></div>
             <div class="wg-card wg-card-pad"><h2 class="wg-section-title">سياسة آمنة</h2><p class="wg-muted" style="font-size:10px;line-height:1.9;margin:10px 0 0">تعطيل الموظف أو الفرع يحافظ على السجلات التاريخية بدل حذفها. العمليات الحساسة تظهر في سجل التدقيق.</p></div>
