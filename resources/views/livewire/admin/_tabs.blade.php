@@ -10,6 +10,7 @@ $adminTabs = [
     ['whatsapp.index','واتساب', $canAny(['whatsapp.manage'])],
     ['audit.index','سجل التدقيق', $canAny(['audit.financial'])],
     ['backups.index','النسخ الاحتياطي', $canAny(['backups.manage'])],
+    ['admin.contract-template','عقد الاشتراك', $u->role === 'owner'],
     ['gym.settings','إعدادات النظام', $u->role === 'owner'],
 ];
 @endphp
@@ -23,6 +24,7 @@ $adminTabs = [
                     'whatsapp.index' => request()->routeIs('whatsapp.*'),
                     'audit.index' => request()->routeIs('audit.*'),
                     'backups.index' => request()->routeIs('backups.*'),
+                    'admin.contract-template' => request()->routeIs('admin.contract-template*'),
                     'gym.settings' => request()->routeIs('gym.settings'),
                     default => request()->routeIs($routeName),
                 };

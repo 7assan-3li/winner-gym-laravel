@@ -43,6 +43,8 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
             box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
             font-family: 'Cairo', Tahoma, sans-serif;
         }
@@ -57,6 +59,7 @@
 
         .no-print-bar .actions {
             display: flex;
+            flex-wrap: wrap;
             gap: 10px;
         }
 
@@ -326,8 +329,78 @@
             font-size: 10pt;
         }
 
+        .contract-page--flow {
+            height: auto;
+            min-height: 297mm;
+            max-height: none;
+            overflow: visible;
+        }
+
+        .contract-page--flow .contract-border {
+            height: auto;
+            min-height: calc(297mm - 20mm);
+            overflow: visible;
+        }
+
+        .financial-summary-box {
+            margin: 10px 0 14px;
+            padding: 9px 12px;
+            border: 1.5px solid #0f172a;
+            border-radius: 4px;
+            background: #f8fafc;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 6px 12px;
+            font-size: 9.8pt;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        .financial-summary-box span {
+            color: #475569;
+            font-size: 9pt;
+            display: block;
+        }
+
+        .financial-summary-box strong {
+            color: #000000;
+            font-weight: 800;
+        }
+
+        .badge-preview {
+            display: inline-block;
+            background: #f59e0b;
+            color: #0f172a;
+            font-size: 11px;
+            font-weight: 800;
+            padding: 2px 8px;
+            border-radius: 999px;
+        }
+
+        .btn-edit {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            text-decoration: none;
+            background: rgba(255, 255, 255, 0.08);
+            color: #f8fafc;
+            transition: all 0.15s ease;
+        }
+
+        .btn-edit:hover {
+            background: rgba(255, 255, 255, 0.16);
+        }
+
         .clause-item {
             margin-bottom: 12px;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .clause-title {
@@ -357,6 +430,8 @@
             align-items: flex-start;
             font-size: 11pt;
             font-weight: 800;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .signature-col {
@@ -444,6 +519,21 @@
                 break-after: avoid !important;
             }
 
+            .contract-page.contract-page--flow {
+                height: auto !important;
+                min-height: 297mm !important;
+                max-height: none !important;
+                overflow: visible !important;
+                page-break-inside: auto !important;
+                break-inside: auto !important;
+            }
+
+            .contract-page.contract-page--flow .contract-border {
+                height: auto !important;
+                min-height: calc(297mm - 16mm) !important;
+                overflow: visible !important;
+            }
+
             .contract-border {
                 display: flex !important;
                 flex-direction: column !important;
@@ -465,8 +555,14 @@
         <div class="title">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
             <span>عقد اشتراك متدرب — {{ $member->full_name }}</span>
+            @if(!empty($isPreview))
+                <span class="badge-preview">معاينة تجريبية</span>
+            @endif
         </div>
         <div class="actions">
+            @if(!empty($canEditTemplate))
+                <a href="{{ route('admin.contract-template') }}" class="btn-edit">تعديل نص العقد</a>
+            @endif
             <button type="button" class="btn-print" onclick="window.print()">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
                 <span>طباعة العقد (A4)</span>
@@ -487,7 +583,7 @@
                             <tr>
                                 <td class="header-right">
                                     <div class="header-gym-name">{{ $gymName }}</div>
-                                    <div class="header-gym-sub">صالة وينر الرياضية للياقة وبناء الأجسام</div>
+                                    <div class="header-gym-sub">{{ $gymTagline ?? 'صالة وينر الرياضية للياقة وبناء الأجسام' }}</div>
                                     <div class="header-gym-contact">
                                         <span>{{ $gymLocation }}</span>
                                         @if($gymPhone && $gymPhone !== '—')
@@ -499,27 +595,31 @@
                                     <img src="{{ $gymLogo }}" alt="شعار النادي" class="contract-logo" onerror="this.src='{{ asset('winner-gym/logo-light.png') }}'">
                                 </td>
                                 <td class="header-left">
-                                    <div class="header-bismillah">بسم الله الرحمن الرحيم</div>
+                                    @if(!empty($template['show_bismillah']))
+                                        <div class="header-bismillah">{{ $template['bismillah_text'] }}</div>
+                                    @endif
                                     <div class="header-meta-row">كود العضوية: <strong class="badge-code">{{ $member->membership_code }}</strong></div>
                                     <div class="header-meta-row">تاريخ العقد: <strong>{{ $dayNumber }}/{{ $monthNumber }}/{{ $yearNumber }}م</strong></div>
                                 </td>
                             </tr>
                         </table>
                         <div class="contract-title-wrap">
-                            <h1 class="contract-title">(عـقــد اشـتــراك مـتــدرب)</h1>
+                            <h1 class="contract-title">{!! $rendered['contract_title_html'] !!}</h1>
                         </div>
                     </header>
 
-                    <div class="section-bullet">• المقدمة:</div>
-                    <div class="section-subtitle">عقد عمل / تقديم خدمات تدريبية رياضية</div>
+                    @if(!empty($template['intro_bullet']))
+                        <div class="section-bullet">{{ $template['intro_bullet'] }}</div>
+                    @endif
+                    @if(!empty($template['intro_subtitle']))
+                        <div class="section-subtitle">{{ $template['intro_subtitle'] }}</div>
+                    @endif
 
-                    <div class="lead-text">
-                        إنه في يوم: <span class="data-value">{{ $dayName }}</span> الموافق: <span class="data-value">{{ $dayNumber }} / {{ $monthNumber }} / {{ $yearNumber }} م</span>، بمدينة: <span class="data-value">{{ $gymLocation }}</span> - الجمهورية اليمنية، تم الاتفاق بالتراضي والايجاب والقبول بين كلٍّ من:
-                    </div>
+                    <div class="lead-text">{!! $rendered['lead_html'] !!}</div>
 
                     {{-- First Party --}}
                     <div class="party-block">
-                        <div class="party-title">* الطرف الأول (صاحب العمل / المركز):</div>
+                        <div class="party-title">{{ $template['first_party_title'] }}</div>
                         <div class="party-row">
                             <span>* الاسم / الجهة:</span>
                             <span class="data-value">{{ $gymName }}</span>
@@ -532,7 +632,7 @@
                             <span>* يمثله في هذا العقد:</span>
                             <span class="data-value">{{ $managerName }}</span>
                             <span style="margin-right: 8px;">بصفته:</span>
-                            <span class="data-value">مدير المركز</span>
+                            <span class="data-value">{{ $template['first_party_rep_role'] }}</span>
                         </div>
                         <div class="party-row">
                             <span>* العنوان:</span>
@@ -544,22 +644,24 @@
 
                     {{-- Second Party --}}
                     <div class="party-block">
-                        <div class="party-title">* الطرف الثاني:</div>
+                        <div class="party-title">{{ $template['second_party_title'] }}</div>
                         <div class="party-row">
                             <span>* الاسم الثلاثي/الرباعي:</span>
                             <span class="data-value" style="font-size: 11.5pt;">{{ $member->full_name }}</span>
                         </div>
                         <div class="party-row">
                             <span>* الصفة:</span>
-                            <span class="data-value">متدرب / مشترك</span>
+                            <span class="data-value">{{ $template['second_party_role'] }}</span>
                             <span style="margin-right: 14px;">كود العضوية:</span>
                             <span class="data-value badge-code">{{ $member->membership_code }}</span>
                         </div>
                         <div class="party-row">
                             <span>* رقم الهوية (البطاقة الشخصية / الجواز):</span>
                             <span class="data-value">{{ $member->identity_number ?: '........................................' }}</span>
-                            <span style="margin-right: 14px;">صادرة من:</span>
-                            <span class="dotted-line"></span>
+                            @if(!empty($template['show_identity_issued_by']))
+                                <span style="margin-right: 14px;">صادرة من:</span>
+                                <span class="dotted-line"></span>
+                            @endif
                         </div>
                         <div class="party-row">
                             <span>* العنوان السكني:</span>
@@ -570,23 +672,25 @@
                     </div>
 
                     {{-- Preamble --}}
-                    <div class="preamble-box">
-                        <div style="font-weight: 800; margin-bottom: 4px; color: #000;">تمهيد العقد:</div>
-                        <div>
-                            حيث إن الطرف الأول يمارس نشاطه وفقاً للأنظمة واللوائح النافذة في الجمهورية اليمنية، بحيث تم الاتفاق بين المنشأة/المركز (طرف أول) والمتدرب/ة: <strong class="data-value">{{ $member->full_name }}</strong> (طرف ثاني) على التحاق الطرف الثاني بالتدريب وفقاً للشروط والبنود التالية:
+                    @if(!empty($template['preamble_text']))
+                        <div class="preamble-box">
+                            @if(!empty($template['preamble_title']))
+                                <div style="font-weight: 800; margin-bottom: 4px; color: #000;">{{ $template['preamble_title'] }}</div>
+                            @endif
+                            <div>{!! $rendered['preamble_html'] !!}</div>
                         </div>
-                    </div>
+                    @endif
                 </div>
 
                 {{-- Page 1 Footer Counter --}}
                 <div class="page-footer-counter">
-                    <span>(صفحة 1 من 2) — عقد اشتراك متدرب: {{ $member->full_name }}</span>
+                    <span>@if(!empty($template['show_page_numbers'])){{ !empty($rendered['is_extended_flow']) ? '(صفحة 1)' : '(صفحة 1 من 2)' }} — @endif{!! $rendered['footer_text_html'] !!}</span>
                 </div>
             </div>
         </div>
 
-        {{-- ==================== PAGE 2 ==================== --}}
-        <div class="contract-page">
+        {{-- ==================== PAGE 2+ (Dynamic Flow) ==================== --}}
+        <div class="contract-page contract-page--flow">
             <div class="contract-border">
                 <div class="page-content-top">
                     {{-- Page 2 Running Header --}}
@@ -595,71 +699,59 @@
                             <img src="{{ $gymLogo }}" alt="شعار النادي" class="page2-mini-logo" onerror="this.src='{{ asset('winner-gym/logo-light.png') }}'">
                             <span>{{ $gymName }}</span>
                         </div>
-                        <div class="page2-header-center">تابع: عقد اشتراك المتدرب ({{ $member->full_name }})</div>
+                        <div class="page2-header-center">{!! $rendered['page2_header_prefix_html'] !!} ({{ $member->full_name }})</div>
                         <div class="page2-header-left">كود المشترك: <span class="badge-code">{{ $member->membership_code }}</span></div>
                     </header>
 
-                    {{-- Clause 1 --}}
-                    <div class="clause-item">
-                        <div class="clause-title">1- البند الأول: نظام التدريب والساعات</div>
-                        <div class="clause-text">
-                            <strong>نظام الاشتراك:</strong> يُعتبر هذا الاشتراك <strong>{{ $durationText }}</strong> ويُجدد بنهاية كل <strong>{{ $durationUnitText }}</strong>.
+                    @if(!empty($template['show_financial_summary']))
+                        <div class="financial-summary-box">
+                            <div><span>الباقة المختارة</span><strong>{{ $subscription->package_name_snapshot }}</strong></div>
+                            <div><span>خطة الدفع</span><strong>{{ $paymentPlanLabel }}</strong></div>
+                            <div><span>الفترة</span><strong>{{ $periodLabel }}</strong></div>
+                            <div><span>المبلغ الإجمالي</span><strong>{{ \App\Support\NumberFormatter::money($finalPrice) }} {{ $currency }}</strong></div>
+                            <div><span>المبلغ المدفوع</span><strong>{{ \App\Support\NumberFormatter::money($paidAmount) }} {{ $currency }}</strong></div>
+                            <div><span>المبلغ المتبقي</span><strong>{{ \App\Support\NumberFormatter::money($remainingAmount) }} {{ $currency }}</strong></div>
                         </div>
-                        <div class="clause-text">
-                            <strong>ساعات التدريب:</strong> يلتزم المتدرب بالدورة/الجلسات التدريبية بمعدل ساعتين (2) في اليوم وفق الجدول المحدد من قِبل إدارة المركز والمدرب (الفترة المخصصة: <strong>{{ $periodLabel }}</strong> — سريان الاشتراك من تاريخ: <strong>{{ $subscription->start_date->format('Y/m/d') }}</strong> إلى: <strong>{{ $subscription->end_date->format('Y/m/d') }}</strong>).
-                        </div>
-                    </div>
+                    @endif
 
-                    {{-- Clause 2 --}}
-                    <div class="clause-item">
-                        <div class="clause-title">2- البند الثاني: الرسوم والباقة المختارة</div>
-                        <div class="clause-text">
-                            <strong>رسوم الاشتراك:</strong> يدفع المتدرب مبلغ الاشتراك المحدد بحسب الباقة المختارة (باقة: <strong>{{ $subscription->package_name_snapshot }}</strong>) قبل بدء التدريب، بمبلغ إجمالي قدره: <strong>{{ \App\Support\NumberFormatter::money($subscription->final_price) }} {{ $subscription->currency }}</strong>.
+                    @foreach($rendered['clauses'] as $clause)
+                        <div class="clause-item">
+                            <div class="clause-title">{!! $clause['title_html'] !!}</div>
+                            @foreach($clause['items'] as $item)
+                                <div class="clause-text">
+                                    @if(!empty($item['label']))
+                                        <strong>{{ $item['label'] }}</strong>
+                                    @endif
+                                    {!! $item['html'] !!}
+                                </div>
+                            @endforeach
                         </div>
-                        <div class="clause-text">
-                            <strong>سياسة استرداد الرسوم:</strong> الرسوم مدفوعة مقابل الباقة المحددة ولا تُسترد بعد بدء التدريب إلا في الحالات التي تقرها إدارة المركز.
-                        </div>
-                    </div>
-
-                    {{-- Clause 3 --}}
-                    <div class="clause-item">
-                        <div class="clause-title">3- البند الثالث: التزامات المتدرب</div>
-                        <div class="clause-text">
-                            <strong>الحضور والانتظام:</strong> يلتزم المتدرب بالحضور في المواعيد المحددة لساعتَي التدريب، ولا يُعوض المركز أي ساعات يتم تفويتها من قِبل المتدرب دون عذر مقبول.
-                        </div>
-                        <div class="clause-text">
-                            <strong>التعليمات العامة:</strong> يلتزم المتدرب بالتعليمات الداخلية للمركز والاطلاع على التحديثات الخاصة بالدورة.
-                        </div>
-                    </div>
-
-                    {{-- Clause 4 --}}
-                    <div class="clause-item">
-                        <div class="clause-title">4- البند الرابع: الأحكام العامة</div>
-                        <div class="clause-text">
-                            - تسري أحكام القوانين النافذة واللوائح الداخلية المنظمة في الجمهورية اليمنية فيما لم يرد به نص في هذا العقد.
-                        </div>
-                    </div>
+                    @endforeach
 
                     {{-- Signatures Area --}}
                     <div class="signatures-area">
                         <div class="signature-col">
-                            <div>الطرف الأول عنهم /</div>
-                            <div style="font-size: 10pt; color: #475569; margin-top: 3px;">{{ $gymName }} (الإدارة)</div>
+                            <div>{{ $template['first_party_sig_title'] }}</div>
+                            @if(!empty($rendered['first_party_sig_sub_html']))
+                                <div style="font-size: 10pt; color: #475569; margin-top: 3px;">{!! $rendered['first_party_sig_sub_html'] !!}</div>
+                            @endif
                             <div class="signature-dots"></div>
-                            <div style="font-size: 9pt; color: #64748b; margin-top: 6px;">التوقيع والختم</div>
+                            <div style="font-size: 9pt; color: #64748b; margin-top: 6px;">{{ $template['first_party_sig_label'] }}</div>
                         </div>
                         <div class="signature-col">
-                            <div>الطرف الثاني /</div>
-                            <div style="font-size: 10pt; color: #475569; margin-top: 3px;">المتدرب: {{ $member->full_name }}</div>
+                            <div>{{ $template['second_party_sig_title'] }}</div>
+                            @if(!empty($rendered['second_party_sig_sub_html']))
+                                <div style="font-size: 10pt; color: #475569; margin-top: 3px;">{!! $rendered['second_party_sig_sub_html'] !!}</div>
+                            @endif
                             <div class="signature-dots"></div>
-                            <div style="font-size: 9pt; color: #64748b; margin-top: 6px;">توقيع المتدرب بالموافقة والإقرار</div>
+                            <div style="font-size: 9pt; color: #64748b; margin-top: 6px;">{{ $template['second_party_sig_label'] }}</div>
                         </div>
                     </div>
                 </div>
 
                 {{-- Page 2 Footer Counter --}}
                 <div class="page-footer-counter">
-                    <span>(صفحة 2 من 2) — عقد اشتراك متدرب: {{ $member->full_name }}</span>
+                    <span>@if(!empty($template['show_page_numbers'])){{ !empty($rendered['is_extended_flow']) ? '(نهاية العقد)' : '(صفحة 2 من 2)' }} — @endif{!! $rendered['footer_text_html'] !!}</span>
                 </div>
             </div>
         </div>

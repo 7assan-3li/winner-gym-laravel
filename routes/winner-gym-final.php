@@ -3,8 +3,10 @@
 use App\Http\Controllers\BackupDownloadController;
 use App\Http\Controllers\MemberInquiryController;
 use App\Http\Controllers\ReportPdfController;
+use App\Http\Controllers\SubscriptionContractController;
 use App\Livewire\Admin\AuditLogs;
 use App\Livewire\Admin\BranchesIndex;
+use App\Livewire\Admin\ContractTemplateIndex;
 use App\Livewire\Admin\ControlCenter;
 use App\Livewire\Admin\GymSettings;
 use App\Livewire\Admin\PeriodsIndex;
@@ -42,6 +44,8 @@ Route::middleware('auth')->group(function () {
     Route::livewire('/admin/permissions', PermissionsIndex::class)->middleware('gym.owner')->name('admin.permissions');
     Route::livewire('/admin/branches', BranchesIndex::class)->middleware('gym.any:branches.manage')->name('admin.branches');
     Route::livewire('/admin/periods', PeriodsIndex::class)->middleware('gym.any:periods.manage')->name('admin.periods');
+    Route::livewire('/admin/contract-template', ContractTemplateIndex::class)->middleware('gym.owner')->name('admin.contract-template');
+    Route::get('/admin/contract-template/preview', [SubscriptionContractController::class, 'preview'])->middleware('gym.owner')->name('admin.contract-template.preview');
 
     Route::livewire('/gym-settings', GymSettings::class)->middleware('gym.owner')->name('gym.settings');
     Route::livewire('/audit-logs', AuditLogs::class)->middleware('gym.any:audit.financial')->name('audit.index');

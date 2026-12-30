@@ -29,6 +29,9 @@ class SettingsService
         );
 
         Cache::forget('winner-gym:setting:'.$key);
+        if ($key === ContractTemplateService::SETTINGS_KEY) {
+            Cache::forget(ContractTemplateService::CACHE_KEY);
+        }
 
         return $setting;
     }
