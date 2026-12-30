@@ -197,4 +197,101 @@ class ContractTemplateManagementTest extends TestCase
             ->assertSee('(نهاية العقد)')
             ->assertDontSee('(صفحة 2 من 2)');
     }
+
+    public function test_arabic_tokens_round_trip_and_presets_and_library_save_cleanly(): void
+    {
+        $this->seed(WinnerGymDefaultsSeeder::class);
+
+        $owner = User::factory()->create(['role' => 'owner', 'is_active' => true]);
+        $reception = User::factory()->create(['role' => 'reception', 'is_active' => true]);
+        $service = app(ContractTemplateService::class);
+
+        // 1. Lossless round-trip of default template through editor draft format
+        $defaults = $service->defaults();
+        $draft = $service->toEditorDraft($defaults);
+        $this->assertStringContainsString('«اسم المتدرب»', $draft['preamble_text']);
+        $this->assertStringNotContainsString('{member_name}', $draft['preamble_text']);
+
+        $back = $service->normalize($service->fromEditorDraft($draft));
+        $this->assertSame($defaults['clauses'], $back['clauses']);
+        $this->assertSame($defaults['preamble_text'], $back['preamble_text']);
+        $this->assertSame($defaults['lead_text'], $back['lead_text']);
+
+        // 2. Presets and clause library are valid and complete
+        $presets = $service->presets();
+        $this->assertCount(3, $presets);
+        $library = $service->clauseLibrary();
+        $this->assertCount(8, $library);
+
+        // 3. Non-owner is forbidden from calling saveTemplate / importClausesFromText
+        Livewire::actingAs($reception)
+            ->test(ContractTemplateIndex::class)
+            ->assertForbidden();
+
+        // 4. Owner saves preset + Arabic tokens + XSS payload through saveTemplate
+        $presetDraft = $presets[2]['draft']; // installments_strict
+        $presetDraft['clauses'][] = [
+            'id' => 'custom-lib',
+            'title' => '7- '.$library[0]['title'],
+            'body' => $library[0]['body']."\nملاحظة خاصة: «اسم المتدرب» بمبلغ «المبلغ النهائي» <img src=x onerror=alert(9)>",
+        ];
+
+        $component = Livewire::actingAs($owner)
+            ->test(ContractTemplateIndex::class)
+            ->call('saveTemplate', $presetDraft);
+
+        $result = $component->effects['returns'][0] ?? [];
+        $this->assertTrue((bool) ($result['ok'] ?? false));
+
+        $stored = $service->resolve();
+        $this->assertTrue((bool) $stored['show_financial_summary']);
+        $lastClause = $stored['clauses'][count($stored['clauses']) - 1];
+        $lastText = $lastClause['items'][count($lastClause['items']) - 1]['text'];
+        $this->assertStringContainsString('{member_name}', $lastText);
+        $this->assertStringContainsString('{final_price}', $lastText);
+
+        $this->actingAs($owner)
+            ->get(route('admin.contract-template.preview'))
+            ->assertOk()
+            ->assertSee('أحمد سالم باوزير')
+            ->assertSee('30,000')
+            ->assertDontSee('<img src=x onerror=alert(9)>', false)
+            ->assertSee('&lt;img src=x onerror=alert(9)&gt;', false);
+    }
+
+    public function test_smart_word_text_import_parses_headings_respects_limits_and_escapes_xss(): void
+    {
+        $this->seed(WinnerGymDefaultsSeeder::class);
+
+        $owner = User::factory()->create(['role' => 'owner', 'is_active' => true]);
+        $service = app(ContractTemplateService::class);
+
+        $wordText = "1- نظام التدريب\nالحضور: يلتزم «اسم المتدرب» بالحضور في الموعد المحدد.\n\n2- الرسوم والمبالغ\nقيمة الباقة «المبلغ النهائي» «العملة» مع <script>alert(7)</script>.\n\nالبند الثالث: الأحكام العامة\nتسري لوائح النادي المعتمدة.";
+        $parsed = $service->parseImportedClauses($wordText);
+
+        $this->assertFalse($parsed['truncated']);
+        $this->assertCount(3, $parsed['clauses']);
+        $this->assertSame('1- نظام التدريب', $parsed['clauses'][0]['title']);
+        $this->assertSame('الحضور:', $parsed['clauses'][0]['items'][0]['label']);
+        $this->assertStringContainsString('{member_name}', $parsed['clauses'][0]['items'][0]['text']);
+        $this->assertStringContainsString('{final_price}', $parsed['clauses'][1]['items'][0]['text']);
+
+        // Truncates cleanly beyond MAX_CLAUSES (20)
+        $many = [];
+        for ($i = 1; $i <= 25; $i++) {
+            $many[] = "{$i}- بند رقم {$i}\nنص البند رقم {$i}.";
+        }
+        $capped = $service->parseImportedClauses(implode("\n\n", $many));
+        $this->assertTrue($capped['truncated']);
+        $this->assertCount(ContractTemplateService::MAX_CLAUSES, $capped['clauses']);
+
+        // Also works via Livewire importClausesFromText
+        $component = Livewire::actingAs($owner)
+            ->test(ContractTemplateIndex::class)
+            ->call('importClausesFromText', $wordText);
+        $res = $component->effects['returns'][0] ?? [];
+        $this->assertTrue((bool) ($res['ok'] ?? false));
+        $this->assertCount(3, $res['clauses']);
+        $this->assertStringContainsString('«اسم المتدرب»', $res['clauses'][0]['body']);
+    }
 }

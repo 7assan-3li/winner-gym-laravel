@@ -4,11 +4,13 @@ namespace App\Livewire\Admin;
 
 use App\Services\ContractTemplateService;
 use App\Services\SettingsService;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Renderless;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -170,14 +172,130 @@ class ContractTemplateIndex extends Component
         $this->clauses[$clauseIndex]['items'] = array_values($this->clauses[$clauseIndex]['items']);
     }
 
+    /**
+     * Save template directly from the interactive visual editor (single network round-trip).
+     *
+     * @param  array<string, mixed>  $draft
+     * @return array{ok: bool, message?: string, errors?: list<string>, draft?: array<string, mixed>}
+     */
+    #[Renderless]
+    public function saveTemplate(array $draft, ContractTemplateService $contracts): array
+    {
+        $user = auth()->user();
+        abort_unless($user && $user->role === 'owner', 403);
+
+        $canonical = $contracts->fromEditorDraft($draft);
+        $showBismillah = (bool) ($canonical['show_bismillah'] ?? true);
+
+        $validator = Validator::make($canonical, $this->validationRules($showBismillah), $this->validationMessages());
+        if ($validator->fails()) {
+            return [
+                'ok' => false,
+                'errors' => array_values($validator->errors()->all()),
+            ];
+        }
+
+        try {
+            $saved = $contracts->save($canonical, $user);
+            $this->fillFromTemplate($saved);
+
+            return [
+                'ok' => true,
+                'message' => 'تم حفظ وتعميم عقد الاشتراك بنجاح على جميع العقود.',
+                'draft' => $contracts->toEditorDraft($saved),
+            ];
+        } catch (ValidationException $e) {
+            /** @var list<string> $messages */
+            $messages = collect($e->errors())->flatten()->map(static fn ($m): string => (string) $m)->values()->all();
+
+            return [
+                'ok' => false,
+                'errors' => $messages !== [] ? $messages : ['بيانات العقد غير صالحة.'],
+            ];
+        }
+    }
+
+    /**
+     * Parse plain text pasted from Word or WhatsApp into structured editor clauses.
+     *
+     * @return array{ok: bool, clauses?: array<int, array{id: string, title: string, body: string}>, truncated?: bool, error?: string}
+     */
+    #[Renderless]
+    public function importClausesFromText(string $rawText, ContractTemplateService $contracts): array
+    {
+        $user = auth()->user();
+        abort_unless($user && $user->role === 'owner', 403);
+
+        try {
+            $parsed = $contracts->parseImportedClauses($rawText);
+            $editorClauses = [];
+            foreach ($parsed['clauses'] as $clause) {
+                $editorClauses[] = [
+                    'id' => $clause['id'],
+                    'title' => $contracts->toDisplayTokens($clause['title']),
+                    'body' => $contracts->itemsToBody($clause['items']),
+                ];
+            }
+
+            if ($editorClauses === []) {
+                return [
+                    'ok' => false,
+                    'error' => 'لم يتم العثور على بنود صالحة في النص الملصوق.',
+                ];
+            }
+
+            return [
+                'ok' => true,
+                'clauses' => $editorClauses,
+                'truncated' => $parsed['truncated'],
+            ];
+        } catch (ValidationException $e) {
+            $first = collect($e->errors())->flatten()->first();
+
+            return [
+                'ok' => false,
+                'error' => is_string($first) ? $first : 'تعذر تحليل النص الملصوق.',
+            ];
+        }
+    }
+
     public function save(ContractTemplateService $contracts): void
     {
         $user = auth()->user();
         abort_unless($user && $user->role === 'owner', 403);
 
-        $this->validate([
+        $this->validate($this->validationRules($this->show_bismillah), $this->validationMessages());
+
+        try {
+            $saved = $contracts->save($this->currentPayload(), $user);
+            $this->fillFromTemplate($saved);
+            session()->flash('success', 'تم حفظ وتعميم قالب عقد الاشتراك بنجاح على جميع العقود.');
+            $this->dispatch('contract-template-synced', draft: $contracts->toEditorDraft($saved), message: 'تم حفظ وتعميم قالب عقد الاشتراك بنجاح.');
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $field => $messages) {
+                $this->addError($field, $messages[0] ?? 'بيانات غير صالحة.');
+            }
+        }
+    }
+
+    public function resetDefaults(ContractTemplateService $contracts): void
+    {
+        $user = auth()->user();
+        abort_unless($user && $user->role === 'owner', 403);
+
+        $defaults = $contracts->resetToDefaults($user);
+        $this->fillFromTemplate($defaults);
+        $this->resetValidation();
+        session()->flash('success', 'تمت استعادة النص الرسمي الافتراضي لعقد الاشتراك بنجاح.');
+        $this->dispatch('contract-template-synced', draft: $contracts->toEditorDraft($defaults), message: 'تمت استعادة النص الرسمي الافتراضي لعقد الاشتراك.');
+    }
+
+    /** @return array<string, array<int, mixed>> */
+    private function validationRules(bool $showBismillah): array
+    {
+        return [
             'show_bismillah' => ['boolean'],
-            'bismillah_text' => [Rule::requiredIf($this->show_bismillah), 'nullable', 'string', 'max:160'],
+            'bismillah_text' => [Rule::requiredIf($showBismillah), 'nullable', 'string', 'max:160'],
             'contract_title' => ['required', 'string', 'max:200'],
             'intro_bullet' => ['nullable', 'string', 'max:120'],
             'intro_subtitle' => ['nullable', 'string', 'max:255'],
@@ -205,36 +323,33 @@ class ContractTemplateIndex extends Component
             'second_party_sig_label' => ['required', 'string', 'max:160'],
             'footer_text' => ['nullable', 'string', 'max:255'],
             'show_page_numbers' => ['boolean'],
-        ], [
-            'bismillah_text.required' => 'نص البسملة مطلوب عند تفعيل خيار إظهار البسملة.',
-            'contract_title.required' => 'عنوان العقد الرئيسي مطلوب.',
-            'lead_text.required' => 'النص الافتتاحي للعقد مطلوب.',
-            'clauses.required' => 'يجب إضافة بند واحد على الأقل.',
-            'clauses.min' => 'يجب إضافة بند واحد على الأقل.',
-            'clauses.*.title.required' => 'عنوان البند مطلوب.',
-            'clauses.*.items.*.text.required' => 'نص الفقرة مطلوب.',
-        ]);
-
-        try {
-            $saved = $contracts->save($this->currentPayload(), $user);
-            $this->fillFromTemplate($saved);
-            session()->flash('success', 'تم حفظ وتعميم قالب عقد الاشتراك بنجاح على جميع العقود.');
-        } catch (ValidationException $e) {
-            foreach ($e->errors() as $field => $messages) {
-                $this->addError($field, $messages[0] ?? 'بيانات غير صالحة.');
-            }
-        }
+        ];
     }
 
-    public function resetDefaults(ContractTemplateService $contracts): void
+    /** @return array<string, string> */
+    private function validationMessages(): array
     {
-        $user = auth()->user();
-        abort_unless($user && $user->role === 'owner', 403);
-
-        $defaults = $contracts->resetToDefaults($user);
-        $this->fillFromTemplate($defaults);
-        $this->resetValidation();
-        session()->flash('success', 'تمت استعادة النص الرسمي الافتراضي لعقد الاشتراك بنجاح.');
+        return [
+            'bismillah_text.required' => 'نص البسملة مطلوب عند تفعيل خيار إظهار البسملة.',
+            'contract_title.required' => 'عنوان العقد الرئيسي مطلوب.',
+            'country_name.required' => 'اسم الدولة مطلوب.',
+            'lead_text.required' => 'النص الافتتاحي للعقد مطلوب.',
+            'first_party_title.required' => 'عنوان الطرف الأول مطلوب.',
+            'first_party_rep_role.required' => 'صفة ممثل الطرف الأول مطلوبة.',
+            'second_party_title.required' => 'عنوان الطرف الثاني مطلوب.',
+            'second_party_role.required' => 'صفة الطرف الثاني مطلوبة.',
+            'page2_header_prefix.required' => 'بادئة ترويسة الصفحة الثانية مطلوبة.',
+            'clauses.required' => 'يجب إضافة بند واحد على الأقل.',
+            'clauses.min' => 'يجب إضافة بند واحد على الأقل.',
+            'clauses.*.title.required' => 'عنوان كل بند مطلوب.',
+            'clauses.*.items.required' => 'يجب كتابة نص داخل كل بند.',
+            'clauses.*.items.min' => 'يجب كتابة نص داخل كل بند.',
+            'clauses.*.items.*.text.required' => 'نص كل فقرة داخل البند مطلوب.',
+            'first_party_sig_title.required' => 'عنوان توقيع الطرف الأول مطلوب.',
+            'first_party_sig_label.required' => 'تسمية أسفل خط توقيع الطرف الأول مطلوبة.',
+            'second_party_sig_title.required' => 'عنوان توقيع الطرف الثاني مطلوب.',
+            'second_party_sig_label.required' => 'تسمية أسفل خط توقيع الطرف الثاني مطلوبة.',
+        ];
     }
 
     /** @param array<string, mixed> $template */
@@ -301,28 +416,44 @@ class ContractTemplateIndex extends Component
 
     public function render(ContractTemplateService $contracts, SettingsService $settings): View
     {
+        $logoSetting = trim((string) $settings->get('report.logo_path', ''));
+        if ($logoSetting !== '' && (file_exists(storage_path('app/public/'.$logoSetting)) || file_exists(public_path('storage/'.$logoSetting)))) {
+            $gymLogo = asset('storage/'.$logoSetting);
+        } else {
+            $gymLogo = asset('winner-gym/logo-light.png');
+        }
+
         $gymMeta = [
             'gym_name' => (string) $settings->get('gym.name', 'WINNER GYM — صالة وينر الرياضية'),
+            'gym_tagline' => trim((string) $settings->get('report.tagline', '')) ?: 'صالة وينر الرياضية للياقة وبناء الأجسام',
             'gym_location' => trim((string) $settings->get('gym.location', '')) ?: 'المكلا، اليمن',
             'gym_phone' => trim((string) $settings->get('gym.phone', '')) ?: '—',
             'manager_name' => trim((string) $settings->get('gym.manager_name', '')) ?: 'إدارة النادي',
             'commercial_register' => trim((string) $settings->get('gym.commercial_register', '')) ?: '—',
+            'gym_logo' => $gymLogo,
         ];
 
         $previewTemplate = $contracts->normalize($this->currentPayload());
         $previewContext = $contracts->samplePreviewContext($gymMeta, $previewTemplate);
         /** @var array<string, string> $previewVars */
         $previewVars = $previewContext['vars'];
-        $previewRendered = $contracts->renderSections($previewTemplate, $previewVars);
 
         return view('livewire.admin.contract-template-index', [
+            'initialDraft' => $contracts->toEditorDraft($previewTemplate),
+            'presets' => $contracts->presets(),
+            'clauseLibrary' => $contracts->clauseLibrary(),
+            'placeholderGroups' => $contracts->placeholderGroups(),
             'placeholders' => $contracts->placeholders(),
-            'previewTemplate' => $previewTemplate,
-            'previewContext' => $previewContext,
-            'previewRendered' => $previewRendered,
+            'previewContext' => [
+                'dayNumber' => $previewContext['dayNumber'],
+                'monthNumber' => $previewContext['monthNumber'],
+                'yearNumber' => $previewContext['yearNumber'],
+                'vars' => $previewVars,
+            ],
             'gymMeta' => $gymMeta,
             'maxClauses' => ContractTemplateService::MAX_CLAUSES,
             'maxItemsPerClause' => ContractTemplateService::MAX_ITEMS_PER_CLAUSE,
+            'maxImportChars' => ContractTemplateService::MAX_IMPORT_CHARS,
         ]);
     }
 }
